@@ -1,0 +1,13 @@
+target/
+.git/
+.env
+.env.local
+docker-compose.yml
+scripts/
+*.md
+frontend/node_modules/
+frontend/dist/
+.env*
+frontend/.env*.local
+*.pem
+*.key

@@ -1,0 +1,40 @@
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+
+.vercel
+
+.env*
+
+!.env.example
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+.credentials*

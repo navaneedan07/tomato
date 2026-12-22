@@ -1,0 +1,158 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: tomato-live
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:tomato}
+    username: ${DB_USER:tomato}
+    password: ${DB_PASSWORD:tomato}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:30}
+      minimum-idle: 5
+      connection-timeout: 10000
+      idle-timeout: 300000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+  data:
+    redis:
+      repositories:
+        enabled: false
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3s
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:tomato}
+    password: ${RABBITMQ_PASSWORD:tomato}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        prefetch: 10
+        concurrency: 4
+        max-concurrency: 12
+        default-requeue-rejected: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /docs
+    operations-sorter: method
+    tags-sorter: alpha
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{correlationId:-none}] [%thread] %logger{36} - %msg%n"
+  level:
+    com.tomato: INFO
+    org.springframework.amqp: WARN
+
+tomato:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:86400}
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET}
+    timestamp-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
+  dispatch:
+    initial-radius-km: ${DISPATCH_INITIAL_RADIUS_KM:5.0}
+    max-radius-km: ${DISPATCH_MAX_RADIUS_KM:20.0}
+    radius-step-km: 5.0
+    offer-ttl-seconds: ${DISPATCH_OFFER_TTL_SECONDS:30}
+    max-retries: ${DISPATCH_MAX_RETRIES:5}
+    batching-enabled: ${DISPATCH_BATCHING_ENABLED:true}
+    batching-max-detour-km: 2.0
+    surge-enabled: ${DISPATCH_SURGE_ENABLED:true}
+    worker-enabled: ${DISPATCH_WORKER_ENABLED:true}
+  location:
+    offline-threshold-seconds: ${RIDER_OFFLINE_THRESHOLD_SECONDS:60}
+    db-sync-interval-seconds: 30
+  tracking:
+    default-speed-kmh: ${TRACKING_DEFAULT_SPEED_KMH:25.0}
+    heartbeat-interval-ms: 15000
+    emitter-timeout-ms: 1800000
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    requests-per-minute: ${RATE_LIMIT_REQUESTS_PER_MINUTE:600}
+  ai:
+    base-url: https://api.groq.com/openai/v1
+    api-key: ${GROQ_API_KEY:}
+    model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    timeout-seconds: 6
+  eval:
+    enabled: ${ENABLE_EVAL_ENDPOINTS:false}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: api
+tomato:
+  dispatch:
+    worker-enabled: false
+
+---
+spring:
+  config:
+    activate:
+      on-profile: worker
+server:
+  port: ${WORKER_HEALTH_PORT:8081}
+tomato:
+  dispatch:
+    worker-enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: vercel
+  datasource:
+    url: ${DB_JDBC_URL:jdbc:postgresql://${PGHOST:${DB_HOST:localhost}}:${PGPORT:${DB_PORT:5432}}/${PGDATABASE:${DB_NAME:tomato}}?sslmode=require}
+    username: ${PGUSER:${DB_USER:tomato}}
+    password: ${PGPASSWORD:${DB_PASSWORD:tomato}}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: 2
+  flyway:
+    url: ${DB_DIRECT_JDBC_URL:jdbc:postgresql://${PGHOST_UNPOOLED:${PGHOST:${DB_HOST:localhost}}}:${PGPORT:${DB_PORT:5432}}/${PGDATABASE:${DB_NAME:tomato}}?sslmode=require}
+    user: ${PGUSER:${DB_USER:tomato}}
+    password: ${PGPASSWORD:${DB_PASSWORD:tomato}}
+  data:
+    redis:
+      url: ${REDIS_URL:}
+  rabbitmq:
+    addresses: ${RABBITMQ_URL:amqp://${RABBITMQ_USER:tomato}:${RABBITMQ_PASSWORD:tomato}@${RABBITMQ_HOST:localhost}:${RABBITMQ_PORT:5672}}

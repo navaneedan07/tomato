@@ -1,0 +1,7 @@
+.env*
+.git
+.vercel
+target
+frontend
+scripts
+*.log
