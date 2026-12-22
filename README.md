@@ -265,6 +265,8 @@ Set `GROQ_API_KEY` on the backend using a [Groq API key](https://console.groq.co
 
 ---
 
+Both required questions returned `source=llm` on the public deployment. See the [live support checks](PERFORMANCE.md#groq-support-verification).
+
 ## 16. Running Automated Tests
 
 ```bash

@@ -40,6 +40,17 @@ Deployment `dpl_9DiSJPetNs6M5XupchttvjpQCbsK` served the public alias after the 
 
 A separate single-order check on that release exercised all four sign-ins separately from the order lifecycle. The repeated creation returned the original ID. Unpaid acceptance returned 422, an unsigned webhook returned 401, and a duplicate signed payment returned 409. The rider accepted after 6.79 seconds. SSE ETA changed from 616 to 393 seconds after movement. Both support questions returned grounded responses through the deterministic five-tool path. Pickup and delivery succeeded. The full 300-order run was not repeated after these changes.
 
+## Groq support verification
+
+On 22 December 2026, deployment `dpl_GZEPtzRKEz5wDt3TJ1U9JJfasHX5` served the public API with Groq GPT-OSS 20B. Both authenticated requests returned `source=llm`, `grounded=true` and the same order ID and status as the customer order endpoint.
+
+| Question | Client elapsed time | Verified result |
+|---|---:|---|
+| Where is my order? | 1,345 ms | PLACED, payment pending, no assigned rider and no ETA |
+| Why is it late? | 957 ms | PAYMENT_DELAY, awaiting payment verification |
+
+These are individual HTTP measurements. Groq selects tools. Tomato checks ownership, executes the calls for the authorized order and renders the facts locally. The fallback remains available if Groq times out or reaches its quota.
+
 ## Reproduce on an isolated evaluation stack
 
 Enable evaluation actors, configure the brief's mock webhook secret and start the API and worker. The checks require Python 3 and `requests`. The first command exercises one order including SSE, support, replay rejection and delivery. The second creates persistent test data and cancels its orders after auditing. Use a location outside the dispatch radius of any other traffic.
