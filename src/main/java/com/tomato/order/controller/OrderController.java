@@ -59,8 +59,10 @@ public class OrderController {
     @Operation(summary = "List orders scoped to the authenticated actor's role")
     public ResponseEntity<java.util.List<OrderResponse>> listOrders(
             @org.springframework.web.bind.annotation.RequestParam(name = "status", required = false) com.tomato.order.entity.OrderStatus status,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") int page,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "200") int size,
             @AuthenticationPrincipal UserPrincipal principal) {
-        return ResponseEntity.ok(orderService.listOrders(status, principal));
+        return ResponseEntity.ok(orderService.listOrders(status, principal, page, size));
     }
 
     @GetMapping("/{id}")

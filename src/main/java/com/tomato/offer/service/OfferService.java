@@ -9,7 +9,7 @@ import com.tomato.dispatch.dto.DispatchMessage;
 import com.tomato.dispatch.entity.AssignmentStatus;
 import com.tomato.dispatch.entity.OrderAssignment;
 import com.tomato.dispatch.repository.OrderAssignmentRepository;
-import com.tomato.dispatch.service.DispatchPublisher;
+import com.tomato.dispatch.service.DispatchRecovery;
 import com.tomato.location.dto.RiderLocation;
 import com.tomato.location.service.LocationService;
 import com.tomato.offer.dto.RiderOffersResponse;
@@ -46,7 +46,7 @@ public class OfferService {
     private final OrderRepository orderRepository;
     private final RiderRepository riderRepository;
     private final OrderAssignmentRepository assignmentRepository;
-    private final DispatchPublisher dispatchPublisher;
+    private final DispatchRecovery recovery;
     private final LocationService locationService;
     private final EtaCalculator etaCalculator;
     private final TrackingEventPublisher trackingEventPublisher;
@@ -56,7 +56,7 @@ public class OfferService {
                         OrderRepository orderRepository,
                         RiderRepository riderRepository,
                         OrderAssignmentRepository assignmentRepository,
-                        DispatchPublisher dispatchPublisher,
+                        DispatchRecovery recovery,
                         LocationService locationService,
                         EtaCalculator etaCalculator,
                         TrackingEventPublisher trackingEventPublisher,
@@ -65,7 +65,7 @@ public class OfferService {
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.assignmentRepository = assignmentRepository;
-        this.dispatchPublisher = dispatchPublisher;
+        this.recovery = recovery;
         this.locationService = locationService;
         this.etaCalculator = etaCalculator;
         this.trackingEventPublisher = trackingEventPublisher;
@@ -192,7 +192,7 @@ public class OfferService {
         }
 
         if (order != null && order.getStatus() == OrderStatus.READY && order.getAssignedRiderId() == null) {
-            dispatchPublisher.publishDispatch(new DispatchMessage(
+            recovery.enqueue(new DispatchMessage(
                     order.getId(),
                     1,
                     properties.getDispatch().getInitialRadiusKm()

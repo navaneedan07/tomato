@@ -70,6 +70,7 @@ public class SecurityConfig {
                                 "/api/auth/**",
                                 "/api/payments/webhook",
                                 "/api/eval/**",
+                                "/api/demo/**",
                                 "/actuator/health",
                                 "/actuator/info",
                                 "/docs",
@@ -81,8 +82,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/ops/**", "/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(rateLimitFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

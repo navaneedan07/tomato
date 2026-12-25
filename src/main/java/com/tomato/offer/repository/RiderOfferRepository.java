@@ -37,8 +37,8 @@ public interface RiderOfferRepository extends JpaRepository<RiderOffer, UUID> {
     @Query("SELECT o.id FROM RiderOffer o WHERE o.offerStatus = com.tomato.offer.entity.OfferStatus.PENDING AND o.expiresAt <= :now ORDER BY o.expiresAt ASC")
     List<UUID> findExpiredPendingOfferIds(@Param("now") Instant now);
 
-    @Query("SELECT DISTINCT o.riderId FROM RiderOffer o WHERE o.orderId = :orderId")
-    List<UUID> findDistinctRiderIdsByOrderId(@Param("orderId") UUID orderId);
+    @Query("SELECT DISTINCT o.riderId FROM RiderOffer o WHERE o.orderId = :orderId AND o.createdAt >= :since")
+    List<UUID> findDistinctRiderIdsByOrderId(@Param("orderId") UUID orderId, @Param("since") Instant since);
 
     List<RiderOffer> findByOrderIdOrderByCreatedAtAsc(UUID orderId);
 

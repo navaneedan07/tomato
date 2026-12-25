@@ -33,7 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+import java.util.HashMap;
 import java.util.UUID;
 
 @Service
@@ -48,10 +48,12 @@ public class LocationService {
     private static final RedisScript<Long> STORE_PING = RedisScript.of("""
             local last = redis.call('HGET', KEYS[3], 'ts')
             if last and tonumber(last) > tonumber(ARGV[4]) then return -1 end
+            local previous = redis.call('ZSCORE', KEYS[2], ARGV[1])
             redis.call('GEOADD', KEYS[1], ARGV[2], ARGV[3], ARGV[1])
             redis.call('ZADD', KEYS[2], ARGV[5], ARGV[1])
             redis.call('HSET', KEYS[3], 'lat', ARGV[3], 'lng', ARGV[2], 'ts', ARGV[4])
             redis.call('EXPIRE', KEYS[3], 7200)
+            if not previous then return 0 end
             return tonumber(redis.call('HGET', KEYS[3], 'dbSync') or '0')
             """, Long.class);
 
@@ -89,6 +91,9 @@ public class LocationService {
         }
 
         Instant pingTime = request.timestamp() != null ? request.timestamp() : Instant.now();
+        if (Math.abs(request.latitude()) > 85.05112878 || pingTime.isAfter(Instant.now().plusSeconds(30))) {
+            throw new com.tomato.common.exception.BadRequestException("Invalid GPS latitude or future timestamp");
+        }
         long pingMillis = pingTime.toEpochMilli();
         String metaKey = META_PREFIX + riderId;
 
@@ -97,7 +102,7 @@ public class LocationService {
         boolean shouldSyncDb = nowMillis - lastSync >= properties.getLocation().getDbSyncIntervalSeconds() * 1000L;
 
         if (shouldSyncDb) {
-            riderRepository.touchLocationAndMarkOnline(riderId, pingTime);
+            riderRepository.touchLocationAndMarkOnline(riderId, Instant.ofEpochMilli(nowMillis));
             redisTemplate.opsForHash().put(metaKey, "dbSync", String.valueOf(nowMillis));
         }
 
@@ -134,6 +139,10 @@ public class LocationService {
 
     public Optional<RiderLocation> getRiderLocation(UUID riderId) {
         Map<Object, Object> entries = redisTemplate.opsForHash().entries(META_PREFIX + riderId);
+        return parseLocation(entries);
+    }
+
+    private Optional<RiderLocation> parseLocation(Map<?, ?> entries) {
         if (entries == null || entries.isEmpty() || !entries.containsKey("lat") || !entries.containsKey("lng")) {
             return Optional.empty();
         }
@@ -192,16 +201,43 @@ public class LocationService {
         return nearby;
     }
 
+    private static final RedisScript<List> EVICT = RedisScript.of("""
+            local ids = redis.call('ZRANGEBYSCORE',KEYS[1],'-inf',ARGV[1],'LIMIT',0,500)
+            for _,id in ipairs(ids) do
+                redis.call('ZREM',KEYS[1],id)
+                redis.call('ZREM',KEYS[2],id)
+            end
+            return ids
+            """, List.class);
+
     public List<UUID> evictStaleRiders() {
         long cutoff = Instant.now().minusSeconds(properties.getLocation().getOfflineThresholdSeconds()).toEpochMilli();
-        Set<String> stale = redisTemplate.opsForZSet().rangeByScore(HEARTBEATS_ZSET, 0, cutoff);
-        if (stale == null || stale.isEmpty()) {
-            return List.of();
+        List<?> ids = redisTemplate.execute(EVICT, List.of(HEARTBEATS_ZSET, GEO_KEY), Long.toString(cutoff));
+        return ids == null ? List.of() : ids.stream().map(id -> UUID.fromString(id.toString())).toList();
+    }
+
+    public record Position(Optional<RiderLocation> location, boolean online) {}
+
+    public Map<UUID, Position> positions(List<UUID> ids) {
+        Map<UUID, Position> result = new HashMap<>();
+        long cutoff = Instant.now().minusSeconds(properties.getLocation().getOfflineThresholdSeconds()).toEpochMilli();
+        for (int offset = 0; offset < ids.size(); offset += 250) {
+            var batch = ids.subList(offset, Math.min(ids.size(), offset + 250));
+            var replies = redisTemplate.executePipelined((org.springframework.data.redis.core.RedisCallback<Object>) conn -> {
+                for (UUID id : batch) {
+                    conn.hashCommands().hGetAll(redisTemplate.getStringSerializer().serialize(META_PREFIX + id));
+                    conn.zSetCommands().zScore(redisTemplate.getStringSerializer().serialize(HEARTBEATS_ZSET),
+                            redisTemplate.getStringSerializer().serialize(id.toString()));
+                }
+                return null;
+            });
+            for (int i = 0; i < batch.size(); i++) {
+                var meta = (Map<?, ?>) replies.get(i * 2);
+                var score = (Double) replies.get(i * 2 + 1);
+                result.put(batch.get(i), new Position(parseLocation(meta), score != null && score > cutoff));
+            }
         }
-        String[] members = stale.toArray(new String[0]);
-        redisTemplate.opsForZSet().remove(HEARTBEATS_ZSET, (Object[]) members);
-        redisTemplate.opsForGeo().remove(GEO_KEY, members);
-        return stale.stream().map(UUID::fromString).toList();
+        return result;
     }
 
     public long countOnlineRiders() {

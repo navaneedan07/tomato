@@ -32,7 +32,7 @@ public class RestaurantController {
     @GetMapping
     @Operation(summary = "List available restaurants")
     public ResponseEntity<List<RestaurantSummary>> listRestaurants() {
-        List<RestaurantSummary> list = restaurantRepository.findAll().stream()
+        List<RestaurantSummary> list = restaurantRepository.visibleRestaurants().stream()
                 .map(RestaurantSummary::from)
                 .toList();
         return ResponseEntity.ok(list);

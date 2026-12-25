@@ -56,7 +56,7 @@ class SupportAndDelayTest {
         delayService = new DelayClassificationService(orderRepository, historyRepository, offerRepository);
         SupportToolsService toolsService = new SupportToolsService(orderRepository, historyRepository,
                 locationService, new EtaCalculator(new AppProperties()), delayService);
-        supportService = new SupportService(orderRepository, toolsService, llmClient);
+        supportService = new SupportService(orderRepository, toolsService, llmClient, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
     @Test

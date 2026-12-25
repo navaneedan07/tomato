@@ -26,17 +26,19 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     List<Order> findByAssignedRiderIdAndStatusIn(UUID riderId, Collection<OrderStatus> statuses);
 
-    @Query("SELECT DISTINCT o FROM Order o LEFT JOIN FETCH o.items WHERE o.customerId = :customerId ORDER BY o.createdAt DESC")
-    List<Order> findByCustomerIdWithItems(@Param("customerId") UUID customerId);
+    @Query("""
+        select o.id from Order o where (cast(:customer as uuid) is null or o.customerId=:customer)
+        and (cast(:restaurant as uuid) is null or o.restaurantId=:restaurant)
+        and (cast(:rider as uuid) is null or o.assignedRiderId=:rider)
+        and (cast(:status as string) is null or o.status=:status)
+        order by o.createdAt desc, o.id desc
+        """)
+    List<UUID> pageIds(@Param("customer") UUID customer, @Param("restaurant") UUID restaurant,
+                       @Param("rider") UUID rider, @Param("status") OrderStatus status,
+                       org.springframework.data.domain.Pageable page);
 
-    @Query("SELECT DISTINCT o FROM Order o LEFT JOIN FETCH o.items WHERE o.restaurantId = :restaurantId ORDER BY o.createdAt DESC")
-    List<Order> findByRestaurantIdWithItems(@Param("restaurantId") UUID restaurantId);
-
-    @Query("SELECT DISTINCT o FROM Order o LEFT JOIN FETCH o.items WHERE o.assignedRiderId = :riderId ORDER BY o.createdAt DESC")
-    List<Order> findByAssignedRiderIdWithItems(@Param("riderId") UUID riderId);
-
-    @Query("SELECT DISTINCT o FROM Order o LEFT JOIN FETCH o.items ORDER BY o.createdAt DESC")
-    List<Order> findAllWithItemsOrderByCreatedAtDesc();
+    @Query("select o from Order o left join fetch o.items where o.id in :ids order by o.createdAt desc, o.id desc")
+    List<Order> fetchPage(@Param("ids") List<UUID> ids);
 
     long countByStatus(OrderStatus status);
 

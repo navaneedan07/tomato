@@ -157,18 +157,18 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
-    public java.util.List<OrderResponse> listOrders(OrderStatus statusFilter, UserPrincipal actor) {
-        java.util.List<Order> orders = switch (actor.getRole()) {
-            case ADMIN -> orderRepository.findAllWithItemsOrderByCreatedAtDesc();
-            case CUSTOMER -> orderRepository.findByCustomerIdWithItems(actor.getActorId());
-            case RESTAURANT -> orderRepository.findByRestaurantIdWithItems(actor.getActorId());
-            case RIDER -> orderRepository.findByAssignedRiderIdWithItems(actor.getActorId());
-        };
-        return orders.stream()
-                .filter(o -> statusFilter == null || o.getStatus() == statusFilter)
-                .limit(200)
-                .map(OrderResponse::from)
-                .toList();
+    public java.util.List<OrderResponse> listOrders(OrderStatus statusFilter, UserPrincipal actor, int page, int size) {
+        if (page < 0 || page > 1000000 || size < 1 || size > 200) {
+            throw new BadRequestException("page must be 0-1000000 and size must be 1-200");
+        }
+        UUID id = actor.getActorId();
+        if (id == null && actor.getRole() != UserRole.ADMIN) throw new ForbiddenException("Missing actor");
+        var ids = orderRepository.pageIds(actor.getRole() == UserRole.CUSTOMER ? id : null,
+                actor.getRole() == UserRole.RESTAURANT ? id : null,
+                actor.getRole() == UserRole.RIDER ? id : null, statusFilter,
+                org.springframework.data.domain.PageRequest.of(page, size));
+        if (ids.isEmpty()) return java.util.List.of();
+        return orderRepository.fetchPage(ids).stream().map(OrderResponse::from).toList();
     }
 
     @Transactional(readOnly = true)

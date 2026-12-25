@@ -27,15 +27,23 @@ public interface RiderRepository extends JpaRepository<Rider, UUID> {
     int touchLocationAndMarkOnline(@Param("id") UUID id, @Param("ts") Instant ts);
 
     @Modifying
-    @Query("UPDATE Rider r SET r.availabilityStatus = com.tomato.rider.entity.RiderAvailabilityStatus.OFFLINE WHERE r.id IN :ids")
-    int markOfflineByIds(@Param("ids") List<UUID> ids);
+    @Query("UPDATE Rider r SET r.availabilityStatus = com.tomato.rider.entity.RiderAvailabilityStatus.OFFLINE WHERE r.id IN :ids AND (r.lastLocationAt IS NULL OR r.lastLocationAt <= :cutoff)")
+    int markOfflineByIds(@Param("ids") List<UUID> ids, @Param("cutoff") Instant cutoff);
 
-    @Query("""
-            SELECT r.id FROM Rider r WHERE r.id IN :ids
-              AND r.availabilityStatus = com.tomato.rider.entity.RiderAvailabilityStatus.ONLINE
-              AND r.activeOrderCount + r.reservedOfferCount < r.capacity
-            """)
-    List<UUID> findAvailableIds(@Param("ids") List<UUID> ids);
+    interface Supply {
+        UUID getId();
+        int getSlots();
+    }
+
+    // Demo orders and demo riders can only match within the same run.
+    @Query(value = """
+            SELECT r.id AS id, r.capacity-r.active_order_count-r.reserved_offer_count AS slots
+            FROM riders r LEFT JOIN delivery_demos d ON d.rider_id=r.id
+            WHERE r.id IN (:ids) AND r.availability_status='ONLINE'
+              AND r.active_order_count+r.reserved_offer_count < r.capacity
+              AND d.id IS NOT DISTINCT FROM (SELECT id FROM delivery_demos WHERE order_id=:orderId)
+            """, nativeQuery = true)
+    List<Supply> available(@Param("ids") List<UUID> ids, @Param("orderId") UUID orderId);
 
     long countByAvailabilityStatus(RiderAvailabilityStatus status);
 }

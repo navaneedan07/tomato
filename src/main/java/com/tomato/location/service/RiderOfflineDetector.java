@@ -35,9 +35,10 @@ public class RiderOfflineDetector {
             return;
         }
         try {
+            var cutoff = java.time.Instant.now().minusSeconds(properties.getLocation().getOfflineThresholdSeconds());
             List<UUID> staleRiders = locationService.evictStaleRiders();
             if (!staleRiders.isEmpty()) {
-                riderRepository.markOfflineByIds(staleRiders);
+                riderRepository.markOfflineByIds(staleRiders, cutoff);
                 log.info("Marked {} riders OFFLINE due to missing heartbeats (> {}s)",
                         staleRiders.size(), properties.getLocation().getOfflineThresholdSeconds());
             }

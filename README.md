@@ -2,18 +2,31 @@
 
 [Live app](https://tomato-live-six.vercel.app/) · [Swagger UI](https://tomato-live-six.vercel.app/docs) · [OpenAPI JSON](https://tomato-live-six.vercel.app/v3/api-docs) · [Health](https://tomato-live-six.vercel.app/actuator/health)
 
-### Production test · 22 December 2026
+### Run a delivery from the login page
 
-On the public Vercel URL, 100 synthetic riders accepted 300 of 300 orders in 95 seconds after seeding. All 50 customer accounts returned matching assignments. Each rider carried three orders. No duplicate accepts, capacity violations or HTTP errors were observed. [Method, limitations and latency percentiles](PERFORMANCE.md)
+Choose **Run a live delivery demo**. The server creates a simulated customer, kitchen and courier in Chennai. A signed test payment unlocks the kitchen, RabbitMQ dispatches an offer, and the map follows simulated GPS through the real tracking stream. No money changes hands. Each demo rider can only receive that demo's order. The random viewing link expires after ten minutes. Starting a demo requires evaluation mode and is limited to three starts per minute per identity and 60 per hour globally.
 
-### Local verification · 22 December 2026
+In **Admin > Dispatch**, expand an offer to inspect the radius, candidate counts, assigned rank and route estimate. Filter by order UUID to follow retries. **Admin > Overview** shows acceptance percentiles for offers created in the last hour, current queue and outbox lag, and live capacity checks. These aggregates include synthetic orders. Stream and support counters are local to each API process. Queue depth excludes unacknowledged messages.
+
+### What happens under pressure
+
+- The worker checks overdue READY orders every two seconds. After twelve seconds it can requeue up to 50 at a time, skipping locked rows, pending offers and unpublished requests. Rechecks have a six-second cooldown. Rejections and expiry enqueue retries transactionally.
+- The search compares waiting demand with free slots in a 0.05 degree grid cell, sampling up to 512 nearby riders. At 1.5 orders per free slot or no supply it expands the radius by 50%, capped at 20 km.
+- Pairwise batching evaluates pickup and drop sequences using straight-line distances. A route must save distance, add at most 2 km and delay either delivery by at most five minutes to earn a ranking preference. This is a pairwise estimate. It does not solve a complete multi-order road route.
+- Order lists support zero-based page and size parameters with a maximum of 200 rows. The server pipelines rider lookups, removes stale locations atomically and scopes rate limits by authenticated user or anonymous IP.
+
+### Production test · 25 December 2026
+
+On the public Vercel URL, 100 synthetic riders accepted 300 of 300 orders in 94.94 seconds after seeding. All 50 customer accounts returned matching assignments. Each rider carried three orders. No duplicate accepts, capacity violations or HTTP errors were observed. [Method, limitations and latency percentiles](PERFORMANCE.md)
+
+### Local verification · 25 December 2026
 
 | Experiment | Result |
 |---|---|
 | 300 READY orders, 100 riders, two slots each | 200 distinct orders assigned across 100 riders. All slots filled. |
 | Two dispatch calls per order, two acceptance attempts per offer | Zero duplicate active assignments and zero capacity violations in PostgreSQL. |
-| 100 nearby riders with batching enabled | Two repository reads to rank candidates. Reservation locks and initial order checks are separate. |
-| Vite entry JavaScript | 1,166,666 bytes before route splitting, 524.90 kB after the final UI changes, down 55%. |
+| 100 nearby riders with batching enabled | Batched supply and active-order reads. Demand, prior offers, initial order checks and reservation locks are separate. |
+| Vite entry JavaScript | 326 kB entry plus 93 kB forms and 111 kB query modules before gzip. Maps and admin charts load separately. |
 
 The race used PostgreSQL 16, Redis 7 and RabbitMQ 3.13 in Testcontainers. It deliberately disabled the queue consumer and invoked the dispatch service concurrently. The 100 remaining orders had no available slots. This run verifies contention handling. See the production test above for end-to-end HTTP results.
 
@@ -332,4 +345,4 @@ To keep API, Worker, PostgreSQL 16, Redis 7, and RabbitMQ running reliably throu
 
 ## 21. AI Usage Log
 
-AI-assisted engineering was used to design the canonical PostgreSQL locking protocol, scaffold the Spring Boot 3.4 modular monolith, write Flyway DDL constraints, implement unit/concurrency tests, and draft documentation. Codex integrated Groq tool selection, added mock provider contract tests and removed deployment secrets from examples before publication. Codex also reviewed the evaluation brief, checked the deployed role APIs, optimized dispatch and location reads, updated the simulator and split frontend bundles. The integration test calls dispatch directly with competing workers. It does not measure public HTTP or queue latency.
+AI-assisted engineering was used to design the canonical PostgreSQL locking protocol, scaffold the Spring Boot 3.4 modular monolith, write Flyway DDL constraints, implement unit/concurrency tests, and draft documentation. Codex integrated Groq tool selection, added mock provider contract tests and removed deployment secrets from examples before publication. Codex also reviewed the evaluation brief, checked the deployed role APIs, optimized dispatch and location reads, updated the simulator and split frontend bundles. Codex added the live delivery demo, recovery and diagnostics, pairwise route scoring, rate limits and verification workflow. The integration test calls dispatch directly with competing workers. It does not measure public HTTP or queue latency.

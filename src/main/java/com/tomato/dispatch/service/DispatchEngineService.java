@@ -13,7 +13,10 @@ import com.tomato.order.repository.OrderRepository;
 import com.tomato.rider.entity.Rider;
 import com.tomato.rider.entity.RiderAvailabilityStatus;
 import com.tomato.rider.repository.RiderRepository;
-import com.tomato.tracking.service.EtaCalculator;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -42,6 +45,8 @@ public class DispatchEngineService {
     private final DispatchPublisher dispatchPublisher;
     private final AppProperties properties;
     private final TransactionTemplate transactionTemplate;
+    private final JdbcTemplate db;
+    private final ObjectMapper mapper;
 
     public DispatchEngineService(OrderRepository orderRepository,
                                  RiderRepository riderRepository,
@@ -49,7 +54,9 @@ public class DispatchEngineService {
                                  LocationService locationService,
                                  DispatchPublisher dispatchPublisher,
                                  AppProperties properties,
-                                 PlatformTransactionManager transactionManager) {
+                                 PlatformTransactionManager transactionManager, JdbcTemplate db, ObjectMapper mapper) {
+        this.db = db;
+        this.mapper = mapper;
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
         this.offerRepository = offerRepository;
@@ -66,6 +73,7 @@ public class DispatchEngineService {
     }
 
     public boolean dispatchOrder(DispatchMessage message) {
+        long start = System.nanoTime();
         Order order = orderRepository.findById(message.orderId()).orElse(null);
         if (order == null || order.getStatus() != OrderStatus.READY || order.getAssignedRiderId() != null) {
             return false;
@@ -75,15 +83,31 @@ public class DispatchEngineService {
             return false;
         }
 
-        double effectiveRadius = computeEffectiveRadius(message.radiusKm());
-        List<NearbyRider> nearby = locationService.findNearbyOnlineRiders(
-                order.getPickupLatitude(), order.getPickupLongitude(), effectiveRadius, 512);
-
-        Set<UUID> alreadyOffered = new HashSet<>(offerRepository.findDistinctRiderIdsByOrderId(order.getId()));
-        List<NearbyRider> candidates = rankCandidates(nearby, alreadyOffered, order);
-
-        for (NearbyRider candidate : candidates) {
-            ReservationResult result = reserveWithLockRetry(order.getId(), candidate.riderId());
+        double expanded = Math.min(message.radiusKm() * 1.5, properties.getDispatch().getMaxRadiusKm());
+        var nearby = locationService.findNearbyOnlineRiders(order.getPickupLatitude(), order.getPickupLongitude(),
+                properties.getDispatch().isSurgeEnabled() ? expanded : message.radiusKm(), 512);
+        var excluded = new HashSet<>(offerRepository.findDistinctRiderIdsByOrderId(order.getId(), Instant.now().minusSeconds(60)));
+        var supply = nearby.isEmpty() ? Map.<UUID,Integer>of() :
+                riderRepository.available(nearby.stream().map(NearbyRider::riderId).toList(), order.getId())
+                        .stream().collect(Collectors.toMap(RiderRepository.Supply::getId, RiderRepository.Supply::getSlots));
+        int x = cell(order.getPickupLatitude()), y = cell(order.getPickupLongitude());
+        int free = nearby.stream().filter(r -> cell(r.latitude()) == x && cell(r.longitude()) == y)
+                .mapToInt(r -> supply.getOrDefault(r.riderId(), 0)).sum();
+        int waiting = db.queryForObject("""
+                SELECT count(*) FROM orders o WHERE status='READY' AND assigned_rider_id IS NULL
+                AND floor(pickup_latitude*20)=? AND floor(pickup_longitude*20)=?
+                AND NOT EXISTS (SELECT 1 FROM rider_offers f WHERE f.order_id=o.id AND f.offer_status='PENDING')
+                """, Integer.class, x, y);
+        boolean surge = properties.getDispatch().isSurgeEnabled() && isSurge(waiting, free);
+        double radius = surge ? expanded : message.radiusKm();
+        var inRange = nearby.stream().filter(r -> r.distanceKm() <= radius).toList();
+        var candidates = rankCandidates(inRange, excluded, order, supply.keySet());
+        int rank = 0;
+        for (Candidate choice : candidates) {
+            var candidate = choice.rider();
+            var decision = new Decision(x + "/" + y, waiting, free, surge, radius, inRange.size(), candidates.size(),
+                    ++rank, candidate.distanceKm(), choice.route(), message.attempt(), (System.nanoTime() - start) / 1_000_000);
+            ReservationResult result = reserveWithLockRetry(order.getId(), candidate.riderId(), decision);
             if (result == ReservationResult.OFFER_CREATED) {
                 log.info("Created offer for order={} rider={} distanceKm={}",
                         order.getId(), candidate.riderId(), String.format("%.2f", candidate.distanceKm()));
@@ -105,60 +129,46 @@ public class DispatchEngineService {
                     order.getId(), message.attempt(), nextRadius);
             dispatchPublisher.publishRetry(retryMsg);
         } else {
-            log.warn("Dispatch retries exhausted for order={} after {} attempts", order.getId(), message.attempt());
+            log.warn("Fast retries exhausted, scheduled recovery remains active for order={} after {} attempts", order.getId(), message.attempt());
         }
         return false;
     }
 
-    private double computeEffectiveRadius(double requestedRadiusKm) {
-        if (!properties.getDispatch().isSurgeEnabled()) {
-            return requestedRadiusKm;
-        }
-        long onlineRiders = Math.max(1L, locationService.countOnlineRiders());
-        long readyOrders = orderRepository.countByStatusAndAssignedRiderIdIsNull(OrderStatus.READY);
-        double demandSupplyRatio = (double) readyOrders / onlineRiders;
-        if (demandSupplyRatio >= 1.5) {
-            return Math.min(properties.getDispatch().getMaxRadiusKm(), requestedRadiusKm * 1.5);
-        }
-        return requestedRadiusKm;
+    static int cell(double degrees) { return (int) Math.floor(degrees * 20); }
+
+    static boolean isSurge(int waiting, int free) {
+        return waiting > 0 && (free == 0 || waiting >= 1.5 * free);
     }
 
-    // Snapshot only. Reservation rechecks capacity and order state under row locks.
-    List<NearbyRider> rankCandidates(List<NearbyRider> nearby, Set<UUID> alreadyOffered, Order order) {
-        List<UUID> ids = nearby.stream().map(NearbyRider::riderId)
-                .filter(id -> !alreadyOffered.contains(id)).toList();
-        if (ids.isEmpty()) return List.of();
+    record Decision(String zone, int waiting, int free, boolean surge, double radiusKm, int nearby,
+                    int eligible, int rank, double distanceKm, BatchRoute batch, int attempt, long rankingMs) {}
 
-        Set<UUID> available = new HashSet<>(riderRepository.findAvailableIds(ids));
-        if (available.isEmpty()) return List.of();
-
-        Set<UUID> matchingRoutes = new HashSet<>();
-        if (properties.getDispatch().isBatchingEnabled()) {
-            for (Order active : orderRepository.findByAssignedRiderIdInAndStatusIn(
-                    available, List.of(OrderStatus.READY, OrderStatus.PICKED_UP))) {
-                if (sharesRoute(active, order)) matchingRoutes.add(active.getAssignedRiderId());
-            }
+    record Candidate(NearbyRider rider, BatchRoute route) {
+        double score() {
+            return rider.distanceKm() - (route == null ? 0 : Math.min(0.5, route.savedKm()));
         }
-
-        return nearby.stream().filter(r -> available.contains(r.riderId()))
-                .sorted(Comparator.comparingDouble(r -> matchingRoutes.contains(r.riderId())
-                        ? Math.max(0, r.distanceKm() - 0.5) : r.distanceKm()))
-                .toList();
     }
 
-    private boolean sharesRoute(Order active, Order order) {
-        double limit = properties.getDispatch().getBatchingMaxDetourKm();
-        return EtaCalculator.haversineKm(active.getPickupLatitude(), active.getPickupLongitude(),
-                order.getPickupLatitude(), order.getPickupLongitude()) <= limit
-                && EtaCalculator.haversineKm(active.getDeliveryLatitude(), active.getDeliveryLongitude(),
-                order.getDeliveryLatitude(), order.getDeliveryLongitude()) <= limit;
+    List<Candidate> rankCandidates(List<NearbyRider> nearby, Set<UUID> excluded, Order order, Set<UUID> supply) {
+        var eligible = nearby.stream().filter(r -> supply.contains(r.riderId()) && !excluded.contains(r.riderId())).toList();
+        if (eligible.isEmpty()) return List.of();
+        Map<UUID,List<Order>> active = properties.getDispatch().isBatchingEnabled()
+                ? orderRepository.findByAssignedRiderIdInAndStatusIn(eligible.stream().map(NearbyRider::riderId).toList(),
+                        List.of(OrderStatus.READY, OrderStatus.PICKED_UP)).stream()
+                        .collect(Collectors.groupingBy(Order::getAssignedRiderId)) : Map.of();
+        return eligible.stream().map(r -> {
+            var jobs = active.getOrDefault(r.riderId(), List.of());
+            BatchRoute route = jobs.size() == 1 ? BatchRoute.best(r, jobs.getFirst(), order,
+                    properties.getDispatch().getBatchingMaxDetourKm(), properties.getTracking().getDefaultSpeedKmh()) : null;
+            return new Candidate(r, route);
+        }).sorted(Comparator.comparingDouble(Candidate::score)).toList();
     }
 
-    private ReservationResult reserveWithLockRetry(UUID orderId, UUID riderId) {
+    private ReservationResult reserveWithLockRetry(UUID orderId, UUID riderId, Decision decision) {
         for (int attempt = 1; attempt <= MAX_LOCK_RETRIES; attempt++) {
             try {
                 ReservationResult res = transactionTemplate.execute(status ->
-                        tryReserveRiderAndCreateOffer(orderId, riderId));
+                        tryReserveRiderAndCreateOffer(orderId, riderId, decision));
                 return res != null ? res : ReservationResult.RIDER_UNAVAILABLE;
             } catch (DataIntegrityViolationException ex) {
                 // Partial unique index uq_rider_offers_pending_order or chk_rider_capacity_bound triggered
@@ -181,7 +191,7 @@ public class DispatchEngineService {
      * Canonical lock order: Order -> Rider.
      * Reserves one capacity slot on the rider and creates a 30-second PENDING offer atomically.
      */
-    private ReservationResult tryReserveRiderAndCreateOffer(UUID orderId, UUID riderId) {
+    private ReservationResult tryReserveRiderAndCreateOffer(UUID orderId, UUID riderId, Decision decision) {
         Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
         if (order == null || order.getStatus() != OrderStatus.READY || order.getAssignedRiderId() != null) {
             return ReservationResult.ORDER_ALREADY_HANDLED;
@@ -214,6 +224,12 @@ public class DispatchEngineService {
                 now
         );
         offerRepository.saveAndFlush(offer);
+        try {
+            db.update("INSERT INTO dispatch_decisions(offer_id,order_id,details) VALUES (?,?,?::jsonb)",
+                    offer.getId(), orderId, mapper.writeValueAsString(decision));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException("Could not record dispatch decision", ex);
+        }
         return ReservationResult.OFFER_CREATED;
     }
 

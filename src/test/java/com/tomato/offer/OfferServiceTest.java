@@ -5,7 +5,7 @@ import com.tomato.common.exception.ConflictException;
 import com.tomato.common.exception.ForbiddenException;
 import com.tomato.config.AppProperties;
 import com.tomato.dispatch.repository.OrderAssignmentRepository;
-import com.tomato.dispatch.service.DispatchPublisher;
+import com.tomato.dispatch.service.DispatchRecovery;
 import com.tomato.location.service.LocationService;
 import com.tomato.offer.entity.OfferStatus;
 import com.tomato.offer.entity.RiderOffer;
@@ -44,7 +44,7 @@ class OfferServiceTest {
     @Mock private OrderRepository orderRepository;
     @Mock private RiderRepository riderRepository;
     @Mock private OrderAssignmentRepository assignmentRepository;
-    @Mock private DispatchPublisher dispatchPublisher;
+    @Mock private DispatchRecovery recovery;
     @Mock private LocationService locationService;
     @Mock private TrackingEventPublisher trackingEventPublisher;
 
@@ -54,7 +54,7 @@ class OfferServiceTest {
     void setUp() {
         AppProperties props = new AppProperties();
         offerService = new OfferService(offerRepository, orderRepository, riderRepository,
-                assignmentRepository, dispatchPublisher, locationService, new EtaCalculator(props),
+                assignmentRepository, recovery, locationService, new EtaCalculator(props),
                 trackingEventPublisher, props);
     }
 

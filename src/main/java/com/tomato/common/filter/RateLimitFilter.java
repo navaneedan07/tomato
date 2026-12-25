@@ -15,13 +15,21 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.time.Duration;
+import com.tomato.security.UserPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.redis.core.script.RedisScript;
 import java.time.Instant;
 
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
+
+    private static final RedisScript<Long> COUNT = RedisScript.of("""
+            local n = redis.call('INCR',KEYS[1])
+            if n == 1 then redis.call('EXPIRE',KEYS[1],65) end
+            return n
+            """, Long.class);
 
     private final AppProperties properties;
     private final StringRedisTemplate redisTemplate;
@@ -43,24 +51,30 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || path.startsWith("/docs")
                 || path.startsWith("/swagger-ui")
                 || path.startsWith("/v3/api-docs")
-                || path.startsWith("/api/eval/")
                 || path.startsWith("/api/payments/webhook");
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        String key = resolveRateLimitKey(request);
-        int limit = properties.getRateLimit().getRequestsPerMinute();
+        String path = request.getRequestURI();
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        String identity = auth != null && auth.getPrincipal() instanceof UserPrincipal user
+                ? "user:" + user.getUserId() : "ip:" + request.getRemoteAddr();
+        int limit = switch (path) {
+            case "/api/support/ask" -> 10;
+            case "/api/eval/actors" -> 20;
+            case "/api/demo/start" -> 3;
+            default -> properties.getRateLimit().getRequestsPerMinute();
+        };
+        long seconds = Instant.now().getEpochSecond();
+        String key = "rl:" + limit + ":" + identity + ":" + seconds / 60;
         try {
-            Long count = redisTemplate.opsForValue().increment(key);
-            if (count != null && count == 1L) {
-                redisTemplate.expire(key, Duration.ofSeconds(60));
-            }
+            Long count = redisTemplate.execute(COUNT, java.util.List.of(key));
             if (count != null && count > limit) {
                 response.setStatus(429);
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                response.setHeader("Retry-After", "60");
+                response.setHeader("Retry-After", Long.toString(60 - seconds % 60));
                 ErrorResponse body = ErrorResponse.of(429, "TOO_MANY_REQUESTS",
                         "Rate limit exceeded. Try again shortly.", request.getRequestURI());
                 objectMapper.writeValue(response.getWriter(), body);
@@ -72,12 +86,4 @@ public class RateLimitFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private String resolveRateLimitKey(HttpServletRequest request) {
-        long minuteBucket = Instant.now().getEpochSecond() / 60;
-        String auth = request.getHeader("Authorization");
-        String identity = (auth != null && auth.length() > 16)
-                ? Integer.toHexString(auth.hashCode())
-                : request.getRemoteAddr();
-        return "rl:" + identity + ":" + minuteBucket;
-    }
 }

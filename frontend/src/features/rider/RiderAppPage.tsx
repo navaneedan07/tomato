@@ -76,7 +76,7 @@ export function RiderAppPage() {
     refetchInterval: 5000,
   });
 
-  const sendCurrentPosition = () => {
+  const sendCurrentPosition = React.useCallback(() => {
     if (!navigator.geolocation) {
       setGpsError('Geolocation is not supported by this browser.');
       setSharingGps(false);
@@ -109,7 +109,7 @@ export function RiderAppPage() {
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
-  };
+  }, [queryClient, riderId]);
 
   useEffect(() => {
     if (!sharingGps || !riderId) {
@@ -129,7 +129,7 @@ export function RiderAppPage() {
         pingIntervalRef.current = null;
       }
     };
-  }, [sharingGps, riderId]);
+  }, [sharingGps, riderId, sendCurrentPosition]);
 
   const acceptMutation = useMutation({
     mutationFn: (offerId: string) => riderApi.acceptOffer(riderId, offerId),

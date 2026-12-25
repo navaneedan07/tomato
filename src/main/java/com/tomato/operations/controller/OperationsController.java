@@ -94,11 +94,12 @@ public class OperationsController {
     @GetMapping("/riders")
     @Operation(summary = "List all riders with real availability, capacity, and live Redis coordinates (ADMIN only)")
     public ResponseEntity<List<Map<String, Object>>> listRiders() {
-        List<Map<String, Object>> list = riderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))
-                .stream()
+        var riders = riderRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+        var positions = locationService.positions(riders.stream().map(r -> r.getId()).toList());
+        List<Map<String, Object>> list = riders.stream()
                 .map(r -> {
-                    Optional<RiderLocation> loc = locationService.getRiderLocation(r.getId());
-                    boolean online = locationService.isRiderOnline(r.getId());
+                    Optional<RiderLocation> loc = positions.get(r.getId()).location();
+                    boolean online = positions.get(r.getId()).online();
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("id", r.getId().toString());
                     m.put("name", r.getName());

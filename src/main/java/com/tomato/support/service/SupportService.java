@@ -24,10 +24,12 @@ public class SupportService {
     private final OrderRepository orderRepository;
     private final SupportToolsService toolsService;
     private final LlmClient llmClient;
+    private final io.micrometer.core.instrument.MeterRegistry meters;
 
     public SupportService(OrderRepository orderRepository,
                           SupportToolsService toolsService,
-                          LlmClient llmClient) {
+                          LlmClient llmClient, io.micrometer.core.instrument.MeterRegistry meters) {
+        this.meters = meters;
         this.orderRepository = orderRepository;
         this.toolsService = toolsService;
         this.llmClient = llmClient;
@@ -59,7 +61,9 @@ public class SupportService {
         // The provider call runs outside a database transaction. Tools use only the ID checked above.
         Optional<List<String>> selection = llmClient.isConfigured()
                 ? llmClient.selectTools(request.question()) : Optional.empty();
-        return buildResponse(orderId, request.question(), selection);
+        var response = buildResponse(orderId, request.question(), selection);
+        meters.counter("tomato.support.answers","source", selection.isPresent() ? "llm" : "fallback").increment();
+        return response;
     }
 
     private SupportAskResponse buildResponse(UUID orderId, String question, Optional<List<String>> selection) {

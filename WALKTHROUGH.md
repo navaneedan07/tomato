@@ -2,7 +2,7 @@
 
 ## Three lines for the submission
 
-Tomato Live assigned 300 test orders to 100 riders in 95 seconds on the live API, with zero observed duplicate accepts.
+Tomato Live assigned 300 test orders to 100 riders in 94.94 seconds on the live API, with zero observed duplicate accepts.
 Spring Boot workers consume RabbitMQ jobs, Redis finds candidates, and PostgreSQL locks protect rider capacity.
 Next I’d measure queue delay separately from client polling time and tune dispatch using peak-hour traffic.
 
@@ -10,7 +10,7 @@ Next I’d measure queue delay separately from client polling time and tune disp
 
 | Time | Demonstration | Evidence |
 |---|---|---|
-| 0–3 min | Open Swagger and explain who can read or change an order. | `SecurityConfig`, `OrderService` |
+| 0–3 min | Run the delivery demo, open Swagger and explain who can read or change an order. | `SecurityConfig`, `OrderService` |
 | 3–6 min | Submit the same order twice with one key. Explain the different-payload conflict and why an unpaid order cannot advance. | `OrderService`, `PaymentWebhookService`, `OrderStateMachine` |
 | 6–11 min | Trace READY from the outbox to the worker. Show what happens when two workers choose the last free slot. | `OutboxPublisher`, `DispatchEngineService`, migration V1 |
 | 11–14 min | Race acceptance against expiry. Explain why the losing request cannot change the reservation twice. | `OfferService`, `OfferExpiryProcessor` |

@@ -1,3 +1,4 @@
+import { DeliveryDemo } from './DeliveryDemo';
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -93,10 +94,10 @@ export function LoginPage() {
           <section aria-label="Production load test" className="mt-6 rounded-xl border border-[#E6E6E1] bg-[#FAFAF8] p-4">
             <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
               <span className="font-semibold text-[#171717]">Production load test</span>
-              <time dateTime="2026-12-22" className="text-[#666]">22 Dec 2026</time>
+              <time dateTime="2026-12-25" className="text-[#666]">25 Dec 2026</time>
             </div>
             <dl className="my-3 grid grid-cols-3 gap-2 border-y border-[#E6E6E1] py-3">
-              {[['300/300', 'Assigned'], ['100', 'Riders'], ['3.48 s', 'p95 acceptance']].map(([value, label]) => (
+              {[['300/300', 'Assigned'], ['100', 'Riders'], ['3.392 s', 'p95 acceptance']].map(([value, label]) => (
                 <div key={label} className="flex flex-col-reverse justify-end">
                   <dt className="text-xs text-[#555]">{label}</dt>
                   <dd className="text-lg font-semibold tabular-nums tracking-tight text-[#171717] sm:text-xl">{value}</dd>
@@ -105,9 +106,9 @@ export function LoginPage() {
             </dl>
             <details className="text-xs leading-relaxed text-[#525252]">
               <summary className="cursor-pointer font-medium text-[#13714C]">Zero duplicate accepts or capacity violations</summary>
-              <p className="mt-2">Simulated riders accepted all orders in 95 seconds. Each carried three orders.
+              <p className="mt-2">Simulated riders accepted all orders in 94.94 seconds. Each carried three orders.
                 Customer records matched every acceptance. For 95% of orders, the time from requesting READY
-                to receiving acceptance was at most 3.48 seconds, including polling.</p>
+                to receiving acceptance was at most 3.392 seconds, including polling.</p>
             </details>
           </section>
 
@@ -147,6 +148,7 @@ export function LoginPage() {
             You will be routed automatically to your Customer, Restaurant, Rider, or Operations view.
           </p>
 
+          <DeliveryDemo />
           {showExpiredBanner && (
             <div
               role="alert"

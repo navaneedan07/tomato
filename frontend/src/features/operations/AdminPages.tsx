@@ -1,3 +1,4 @@
+import { Reliability, Decisions } from './Reliability';
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -98,6 +99,7 @@ export function AdminOverviewPage() {
         ))}
       </div>
 
+      <Reliability />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -242,6 +244,7 @@ export function AdminDispatchPage() {
         </div>
       </div>
 
+      <Decisions />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8">
           <TrackingMap

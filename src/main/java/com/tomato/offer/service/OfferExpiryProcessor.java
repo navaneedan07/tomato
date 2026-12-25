@@ -2,7 +2,7 @@ package com.tomato.offer.service;
 
 import com.tomato.config.AppProperties;
 import com.tomato.dispatch.dto.DispatchMessage;
-import com.tomato.dispatch.service.DispatchPublisher;
+import com.tomato.dispatch.service.DispatchRecovery;
 import com.tomato.offer.entity.OfferStatus;
 import com.tomato.offer.entity.RiderOffer;
 import com.tomato.offer.repository.RiderOfferRepository;
@@ -30,20 +30,20 @@ public class OfferExpiryProcessor {
     private final RiderOfferRepository offerRepository;
     private final OrderRepository orderRepository;
     private final RiderRepository riderRepository;
-    private final DispatchPublisher dispatchPublisher;
+    private final DispatchRecovery recovery;
     private final AppProperties properties;
     private final TransactionTemplate transactionTemplate;
 
     public OfferExpiryProcessor(RiderOfferRepository offerRepository,
                                 OrderRepository orderRepository,
                                 RiderRepository riderRepository,
-                                DispatchPublisher dispatchPublisher,
+                                DispatchRecovery recovery,
                                 AppProperties properties,
                                 PlatformTransactionManager transactionManager) {
         this.offerRepository = offerRepository;
         this.orderRepository = orderRepository;
         this.riderRepository = riderRepository;
-        this.dispatchPublisher = dispatchPublisher;
+        this.recovery = recovery;
         this.properties = properties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -92,19 +92,12 @@ public class OfferExpiryProcessor {
 
             log.info("Expired offer={} for order={} rider={}", offerId, meta.getOrderId(), meta.getRiderId());
             if (order != null && order.getStatus() == OrderStatus.READY && order.getAssignedRiderId() == null) {
+                recovery.enqueue(new DispatchMessage(order.getId(), 1, properties.getDispatch().getInitialRadiusKm()));
                 return order.getId();
             }
             return null;
         });
 
-        if (orderToRedispatch != null) {
-            dispatchPublisher.publishDispatch(new DispatchMessage(
-                    orderToRedispatch,
-                    1,
-                    properties.getDispatch().getInitialRadiusKm()
-            ));
-            return true;
-        }
-        return false;
+        return orderToRedispatch != null;
     }
 }

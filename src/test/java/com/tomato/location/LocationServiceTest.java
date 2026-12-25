@@ -95,7 +95,7 @@ class LocationServiceTest {
         verify(redisTemplate).execute(org.mockito.ArgumentMatchers.<org.springframework.data.redis.core.script.RedisScript<Long>>any(),
                 eq(List.of(LocationService.GEO_KEY, LocationService.HEARTBEATS_ZSET, "rider:meta:" + riderId)),
                 eq(riderId.toString()), eq("80.2707"), eq("13.0827"), eq(Long.toString(now.toEpochMilli())), anyString());
-        verify(riderRepository).touchLocationAndMarkOnline(eq(riderId), eq(now));
+        verify(riderRepository).touchLocationAndMarkOnline(eq(riderId), any(Instant.class));
     }
 
     @Test
@@ -112,14 +112,9 @@ class LocationServiceTest {
     @Test
     void evictStaleRidersRemovesSilentRidersFromRedis() {
         UUID staleRider = UUID.randomUUID();
-        when(redisTemplate.opsForZSet()).thenReturn(zSetOps);
-        when(redisTemplate.opsForGeo()).thenReturn(geoOps);
-        when(zSetOps.rangeByScore(eq(LocationService.HEARTBEATS_ZSET), eq(0.0), anyDouble()))
-                .thenReturn(Set.of(staleRider.toString()));
-
-        List<UUID> evicted = locationService.evictStaleRiders();
-
-        assertThat(evicted).containsExactly(staleRider);
-        verify(geoOps).remove(LocationService.GEO_KEY, staleRider.toString());
+        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<org.springframework.data.redis.core.script.RedisScript<List>>any(),
+                eq(List.of(LocationService.HEARTBEATS_ZSET, LocationService.GEO_KEY)), anyString()))
+                .thenReturn(List.of(staleRider.toString()));
+        assertThat(locationService.evictStaleRiders()).containsExactly(staleRider);
     }
 }

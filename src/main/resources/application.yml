@@ -140,6 +140,14 @@ spring:
   config:
     activate:
       on-profile: vercel
+  task:
+    scheduling:
+      pool:
+        size: 4
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    properties:
+      hibernate.boot.allow_jdbc_metadata_access: false
   datasource:
     url: ${DB_JDBC_URL:jdbc:postgresql://${PGHOST:${DB_HOST:localhost}}:${PGPORT:${DB_PORT:5432}}/${PGDATABASE:${DB_NAME:tomato}}?sslmode=require}
     username: ${PGUSER:${DB_USER:tomato}}

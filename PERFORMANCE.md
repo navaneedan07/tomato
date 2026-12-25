@@ -1,5 +1,19 @@
 # Production dispatch test
 
+## Repeat run on 25 December 2026
+
+Deployment `dpl_G81UxWZWA66WHcTFbpCxVjWsmxMc` ran the new recovery, zone and pairwise ranking code. After 1.93 seconds of seeding, the live API accepted **300 of 300 in 94.94 seconds**. The 50 customer reads matched every acceptance across exactly 100 riders, each carrying three orders. There were no duplicate accepts, capacity violations or HTTP errors. All 300 cancellation requests succeeded afterward.
+
+| Client measurement | Observed |
+|---|---:|
+| Location pings / polls | 1,560 / 1,495 |
+| Accepted by 30.2 / 60.2 / 90.3 seconds | 45 / 185 / 281 |
+| READY request to acceptance response, p50 / p95 / p99 | 2.3066 s / 3.3919 s / 3.6898 s |
+
+A separate demo delivered with 13 SSE events and six distinct rider latitudes. An independent signed-order smoke test observed a Groq tool selection, an unsigned webhook rejection (401), replay rejection (409) and unpaid acceptance rejection (422). The historical comparison below is descriptive. Client setup and network latency vary between runs.
+
+## Original run
+
 On 22 December 2026, the public [Tomato Live API](https://tomato-live-six.vercel.app/docs) accepted all 300 orders within 95.0 seconds of starting the workload. The test used synthetic orders, mock payments and real HTTPS calls. Vercel deployment `dpl_6rxZ7k6hqPi8rZe6tP5DuNJu2CLS` served the run.
 
 | Measurement | Observed |

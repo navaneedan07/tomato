@@ -40,7 +40,7 @@ public class DispatchPublisher {
 
         try {
             CorrelationData.Confirm confirm = correlationData.getFuture().get(5, TimeUnit.SECONDS);
-            if (confirm == null || !confirm.isAck()) {
+            if (confirm == null || !confirm.isAck() || correlationData.getReturned() != null) {
                 throw new IllegalStateException("RabbitMQ broker did not confirm dispatch message for order " + message.orderId());
             }
         } catch (Exception ex) {

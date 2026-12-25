@@ -98,6 +98,12 @@ class DispatchConcurrencyIntegrationTest {
 
     @Autowired private com.tomato.operations.controller.OperationsController operations;
     @Autowired private com.tomato.location.service.LocationService locations;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired private com.tomato.dispatch.service.DispatchRecovery recovery;
+    @Autowired private com.tomato.operations.controller.ReliabilityController reliability;
+    @Autowired private com.tomato.offer.service.OfferExpiryProcessor expiry;
+    @Autowired private com.tomato.evaluation.controller.DemoController demo;
+    @Autowired private com.tomato.evaluation.service.DemoDriver driver;
     @Autowired private EvalService evalService;
     @Autowired private OrderService orderService;
     @Autowired private OrderStateMachine stateMachine;
@@ -224,7 +230,11 @@ class DispatchConcurrencyIntegrationTest {
             }
 
             // 6. Verify ALL invariants in PostgreSQL
-            assertThat(acceptedCount.get()).isGreaterThan(0).isLessThanOrEqualTo(200);
+            assertThat(acceptedCount.get()).as("all 200 slots used").isEqualTo(200);
+            assertThat(operations.listRiders().getBody()).hasSize(100);
+            assertThat(orderService.listOrders(OrderStatus.READY, customerPrincipal, 0, 2)).hasSize(2);
+            assertThat(reliability.decisions(null)).hasSize(40);
+            assertThat(reliability.metrics()).containsEntry("accepted",200L);
 
             for (UUID orderId : orderIds) {
                 long activeAssignments = assignmentRepository.countByOrderIdAndAssignmentStatus(orderId, AssignmentStatus.ACTIVE);
@@ -257,6 +267,38 @@ class DispatchConcurrencyIntegrationTest {
                     assertThat(o.getRespondedAt()).isBeforeOrEqualTo(o.getExpiresAt());
                 }
             }
+            // A waiting order must get a durable request when a slot reopens.
+            var waiting = orderRepository.findAll().stream().filter(o -> o.getStatus()==OrderStatus.READY
+                    && o.getAssignedRiderId()==null).findFirst().orElseThrow();
+            UUID waitingId = waiting.getId();
+            jdbc.update("update outbox_events set published_at=now() where aggregate_id=?",waitingId);
+            jdbc.update("update orders set next_dispatch_at=now()-interval '1 day' where id=?",waitingId);
+            assertThat(recovery.recoverDue()).isPositive();
+            recovery.recoverDue();
+            assertThat(jdbc.queryForObject("select next_dispatch_at>now() from orders where id=?",Boolean.class,waitingId)).isTrue();
+            assertThat(jdbc.queryForObject("select count(*) from outbox_events where aggregate_id=? and event_type='ORDER_READY' and published_at is null",
+                    Integer.class,waitingId)).isLessThanOrEqualTo(1);
+            var assigned = orderRepository.findAll().stream().filter(o -> o.getAssignedRiderId()!=null).findFirst().orElseThrow();
+            var admin = new UserPrincipal(UUID.randomUUID(),UUID.randomUUID(),"test@local",UserRole.ADMIN);
+            stateMachine.transition(assigned.getId(),OrderStatus.CANCELLED,admin);
+            assertThat(dispatchEngineService.dispatchOrder(new DispatchMessage(waitingId,5,20))).isTrue();
+            var offer = offerRepository.findByOrderIdAndOfferStatus(waitingId,OfferStatus.PENDING).orElseThrow();
+            jdbc.update("update rider_offers set expires_at=now()-interval '1 second' where id=?",offer.getId());
+            assertThatThrownBy(() -> offerService.acceptOffer(offer.getRiderId(),offer.getId(),admin))
+                    .isInstanceOf(ConflictException.class);
+            assertThat(expiry.expireOffer(offer.getId())).isTrue();
+            assertThat(expiry.expireOffer(offer.getId())).isFalse();
+            assertThat(riderRepository.findById(offer.getRiderId()).orElseThrow().getReservedOfferCount()).isZero();
+
+            var run = demo.start().get("id");
+            var demoOrder = jdbc.queryForObject("select order_id from delivery_demos where id=?", UUID.class,run);
+            for (int i=0; i<10; i++) {
+                jdbc.update("update delivery_demos set due_at=now() where id=?",run);
+                if (i==3) assertThat(dispatchEngineService.dispatchOrder(new DispatchMessage(demoOrder,1,5))).isTrue();
+                driver.runDue();
+                assertThat(demo.state(run)).containsEntry("step",i+1);
+            }
+            assertThat(demo.state(run)).containsEntry("status","DELIVERED").containsEntry("payment_status","SUCCESS");
         } finally {
             pool.shutdownNow();
         }

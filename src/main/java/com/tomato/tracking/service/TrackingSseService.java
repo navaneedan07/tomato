@@ -125,6 +125,10 @@ public class TrackingSseService implements MessageListener {
         });
     }
 
+    public int activeCount() {
+        return subscriptions.values().stream().mapToInt(List::size).sum();
+    }
+
     public int activeSubscriptionCount(UUID orderId) {
         List<SseEmitter> list = subscriptions.get(orderId);
         return list != null ? list.size() : 0;

@@ -17,4 +17,4 @@ COPY --from=builder /app/target/tomato-live-*.jar /app/app.jar
 ENV SPRING_PROFILES_ACTIVE=api,vercel
 EXPOSE 80
 
-ENTRYPOINT ["sh", "-c", "exec java -XX:TieredStopAtLevel=1 -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-80} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Dspring.jmx.enabled=false -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-80} -jar /app/app.jar"]
