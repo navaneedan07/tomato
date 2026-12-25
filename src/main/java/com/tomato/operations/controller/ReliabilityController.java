@@ -1,9 +1,8 @@
 package com.tomato.operations.controller;
 
-import com.tomato.config.RabbitMqConfig;
+import com.tomato.dispatch.service.DispatchHealth;
 import com.tomato.tracking.service.TrackingSseService;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
@@ -16,13 +15,13 @@ import java.util.UUID;
 @RequestMapping("/api/ops")
 public class ReliabilityController {
     private final JdbcTemplate db;
-    private final RabbitTemplate broker;
+    private final DispatchHealth dispatchHealth;
     private final TrackingSseService streams;
     private final MeterRegistry meters;
 
-    public ReliabilityController(JdbcTemplate db, RabbitTemplate broker, TrackingSseService streams, MeterRegistry meters) {
+    public ReliabilityController(JdbcTemplate db, DispatchHealth dispatchHealth, TrackingSseService streams, MeterRegistry meters) {
         this.db = db;
-        this.broker = broker;
+        this.dispatchHealth = dispatchHealth;
         this.streams = streams;
         this.meters = meters;
     }
@@ -51,7 +50,7 @@ public class ReliabilityController {
             FROM recent
             """));
         try {
-            data.put("queued", broker.execute(ch -> ch.messageCount(RabbitMqConfig.DISPATCH_QUEUE)));
+            data.put("queued", dispatchHealth.depth());
         } catch (RuntimeException unavailable) {
             data.put("queued", null);
         }

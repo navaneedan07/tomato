@@ -6,7 +6,7 @@
 
 Choose **Run a live delivery demo**. The server creates a simulated customer, kitchen and courier in Chennai. A signed test payment unlocks the kitchen, RabbitMQ dispatches an offer, and the map follows simulated GPS through the real tracking stream. No money changes hands. Each demo rider can only receive that demo's order. The random viewing link expires after ten minutes. Starting a demo requires evaluation mode and is limited to three starts per minute per identity and 60 per hour globally.
 
-In **Admin > Dispatch**, expand an offer to inspect the radius, candidate counts, assigned rank and route estimate. Filter by order UUID to follow retries. **Admin > Overview** shows acceptance percentiles for offers created in the last hour, current queue and outbox lag, and live capacity checks. These aggregates include synthetic orders. Stream and support counters are local to each API process. Queue depth excludes unacknowledged messages.
+In **Admin > Dispatch**, expand an offer to inspect the radius, candidate counts, assigned rank and route estimate. Filter by order UUID to follow retries. **Admin > Overview** shows acceptance percentiles for offers created in the last hour, current queue and outbox lag, and live capacity checks. These aggregates include synthetic orders. Stream and support counters are local to each API process. The worker samples queue depth every five seconds, excluding unacknowledged messages. Only the worker publishes outbox messages in a split deployment. API health goes down if Redis has no confirmed broker sample with an active consumer for 30 seconds. This keeps HTTP replicas off the limited broker connection pool.
 
 ### What happens under pressure
 

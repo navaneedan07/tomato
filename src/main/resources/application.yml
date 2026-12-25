@@ -120,6 +120,10 @@ spring:
   config:
     activate:
       on-profile: api
+management:
+  health:
+    rabbit:
+      enabled: false # API probes the worker's confirmed queue sample instead.
 tomato:
   dispatch:
     worker-enabled: false

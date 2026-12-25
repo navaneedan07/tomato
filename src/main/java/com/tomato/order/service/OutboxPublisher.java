@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Component
+@org.springframework.context.annotation.Profile("!api")
 public class OutboxPublisher {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
